@@ -77,36 +77,32 @@ jobs:
               const uint DISABLE_MAX_PRIVILEGE = 0x1;
               const uint LUA_TOKEN = 0x4;
               const uint INFINITE = 0xFFFFFFFF;
+              const int TokenUser = 1;
+              const int TokenOwner = 4;
+              const int TokenDefaultDacl = 6;
               const int TokenIntegrityLevel = 25;
               const uint SE_GROUP_INTEGRITY = 0x00000020;
 
               [StructLayout(LayoutKind.Sequential)]
-              struct SID_AND_ATTRIBUTES {
-                  public IntPtr Sid;
-                  public uint Attributes;
-              }
-
+              struct SID_AND_ATTRIBUTES { public IntPtr Sid; public uint Attributes; }
               [StructLayout(LayoutKind.Sequential)]
-              struct TOKEN_MANDATORY_LABEL {
-                  public SID_AND_ATTRIBUTES Label;
-              }
-
+              struct TOKEN_USER { public SID_AND_ATTRIBUTES User; }
+              [StructLayout(LayoutKind.Sequential)]
+              struct TOKEN_OWNER { public IntPtr Owner; }
+              [StructLayout(LayoutKind.Sequential)]
+              struct TOKEN_DEFAULT_DACL { public IntPtr DefaultDacl; }
+              [StructLayout(LayoutKind.Sequential)]
+              struct TOKEN_MANDATORY_LABEL { public SID_AND_ATTRIBUTES Label; }
               [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
               struct STARTUPINFO {
                   public int cb;
-                  public string lpReserved;
-                  public string lpDesktop;
-                  public string lpTitle;
+                  public string lpReserved, lpDesktop, lpTitle;
                   public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
                   public short wShowWindow, cbReserved2;
                   public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
               }
-
               [StructLayout(LayoutKind.Sequential)]
-              struct PROCESS_INFORMATION {
-                  public IntPtr hProcess, hThread;
-                  public int dwProcessId, dwThreadId;
-              }
+              struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
 
               [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
               [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr hMem);
@@ -114,8 +110,16 @@ jobs:
               static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
               [DllImport("advapi32.dll", SetLastError = true)]
               static extern bool CreateRestrictedToken(IntPtr ExistingTokenHandle, uint Flags, uint DisableSidCount, IntPtr SidsToDisable, uint DeletePrivilegeCount, IntPtr PrivilegesToDelete, uint RestrictedSidCount, IntPtr SidsToRestrict, out IntPtr NewTokenHandle);
+              [DllImport("advapi32.dll", SetLastError = true)]
+              static extern bool GetTokenInformation(IntPtr TokenHandle, int TokenInformationClass, IntPtr TokenInformation, uint TokenInformationLength, out uint ReturnLength);
+              [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+              static extern bool ConvertSidToStringSidW(IntPtr Sid, out IntPtr StringSid);
               [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
               static extern bool ConvertStringSidToSidW(string StringSid, out IntPtr Sid);
+              [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+              static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string StringSecurityDescriptor, uint StringSDRevision, out IntPtr SecurityDescriptor, out uint SecurityDescriptorSize);
+              [DllImport("advapi32.dll", SetLastError = true)]
+              static extern bool GetSecurityDescriptorDacl(IntPtr pSecurityDescriptor, out bool lpbDaclPresent, out IntPtr pDacl, out bool lpbDaclDefaulted);
               [DllImport("advapi32.dll", SetLastError = true)]
               static extern uint GetLengthSid(IntPtr pSid);
               [DllImport("advapi32.dll", SetLastError = true)]
@@ -126,30 +130,75 @@ jobs:
               [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
               [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr hObject);
 
+              static void ConfigureMediumIlToken(IntPtr restricted) {
+                  uint needed = 0;
+                  GetTokenInformation(restricted, TokenUser, IntPtr.Zero, 0, out needed);
+                  IntPtr userBuf = Marshal.AllocHGlobal((int)needed);
+                  IntPtr userSidStrPtr = IntPtr.Zero, sdPtr = IntPtr.Zero, medSid = IntPtr.Zero;
+                  IntPtr ownerPtr = IntPtr.Zero, daclStructPtr = IntPtr.Zero, tmlPtr = IntPtr.Zero;
+                  try {
+                      if (!GetTokenInformation(restricted, TokenUser, userBuf, needed, out needed))
+                          throw new Exception("GetTokenInformation(TokenUser) failed: " + Marshal.GetLastWin32Error());
+                      var tu = (TOKEN_USER)Marshal.PtrToStructure(userBuf, typeof(TOKEN_USER));
+                      IntPtr userSid = tu.User.Sid;
+                      if (!ConvertSidToStringSidW(userSid, out userSidStrPtr))
+                          throw new Exception("ConvertSidToStringSidW failed: " + Marshal.GetLastWin32Error());
+                      string userSidStr = Marshal.PtrToStringUni(userSidStrPtr);
+
+                      // Replace elevated BUILTIN\Administrators owner & DefaultDACL with non-elevated user SID + SYSTEM
+                      var to = new TOKEN_OWNER { Owner = userSid };
+                      int toSize = Marshal.SizeOf(typeof(TOKEN_OWNER));
+                      ownerPtr = Marshal.AllocHGlobal(toSize);
+                      Marshal.StructureToPtr(to, ownerPtr, false);
+                      if (!SetTokenInformation(restricted, TokenOwner, ownerPtr, (uint)toSize))
+                          throw new Exception("SetTokenInformation(TokenOwner) failed: " + Marshal.GetLastWin32Error());
+
+                      string sddl = "D:(A;;GA;;;" + userSidStr + ")(A;;GA;;;SY)";
+                      uint sdSize = 0;
+                      if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, out sdPtr, out sdSize))
+                          throw new Exception("ConvertStringSecurityDescriptorToSecurityDescriptorW failed: " + Marshal.GetLastWin32Error());
+                      bool daclPresent, daclDefaulted;
+                      IntPtr pDacl;
+                      if (!GetSecurityDescriptorDacl(sdPtr, out daclPresent, out pDacl, out daclDefaulted) || !daclPresent)
+                          throw new Exception("GetSecurityDescriptorDacl failed: " + Marshal.GetLastWin32Error());
+                      var td = new TOKEN_DEFAULT_DACL { DefaultDacl = pDacl };
+                      int tdSize = Marshal.SizeOf(typeof(TOKEN_DEFAULT_DACL));
+                      daclStructPtr = Marshal.AllocHGlobal(tdSize);
+                      Marshal.StructureToPtr(td, daclStructPtr, false);
+                      if (!SetTokenInformation(restricted, TokenDefaultDacl, daclStructPtr, (uint)tdSize))
+                          throw new Exception("SetTokenInformation(TokenDefaultDacl) failed: " + Marshal.GetLastWin32Error());
+
+                      if (!ConvertStringSidToSidW("S-1-16-8192", out medSid))
+                          throw new Exception("ConvertStringSidToSidW failed: " + Marshal.GetLastWin32Error());
+                      var tml = new TOKEN_MANDATORY_LABEL();
+                      tml.Label.Sid = medSid;
+                      tml.Label.Attributes = SE_GROUP_INTEGRITY;
+                      int tmlSize = Marshal.SizeOf(typeof(TOKEN_MANDATORY_LABEL));
+                      tmlPtr = Marshal.AllocHGlobal(tmlSize);
+                      Marshal.StructureToPtr(tml, tmlPtr, false);
+                      uint infoLen = (uint)tmlSize + GetLengthSid(medSid);
+                      if (!SetTokenInformation(restricted, TokenIntegrityLevel, tmlPtr, infoLen))
+                          throw new Exception("SetTokenInformation(TokenIntegrityLevel) failed: " + Marshal.GetLastWin32Error());
+                  } finally {
+                      if (tmlPtr != IntPtr.Zero) Marshal.FreeHGlobal(tmlPtr);
+                      if (medSid != IntPtr.Zero) LocalFree(medSid);
+                      if (daclStructPtr != IntPtr.Zero) Marshal.FreeHGlobal(daclStructPtr);
+                      if (sdPtr != IntPtr.Zero) LocalFree(sdPtr);
+                      if (ownerPtr != IntPtr.Zero) Marshal.FreeHGlobal(ownerPtr);
+                      if (userSidStrPtr != IntPtr.Zero) LocalFree(userSidStrPtr);
+                      Marshal.FreeHGlobal(userBuf);
+                  }
+              }
+
               public static int Run(string commandLine, string workDir) {
-                  IntPtr tok = IntPtr.Zero, restricted = IntPtr.Zero, medSid = IntPtr.Zero, tmlPtr = IntPtr.Zero;
+                  IntPtr tok = IntPtr.Zero, restricted = IntPtr.Zero;
                   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID, out tok))
                       throw new Exception("OpenProcessToken failed: " + Marshal.GetLastWin32Error());
                   try {
                       if (!CreateRestrictedToken(tok, DISABLE_MAX_PRIVILEGE | LUA_TOKEN, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out restricted))
                           throw new Exception("CreateRestrictedToken failed: " + Marshal.GetLastWin32Error());
                       try {
-                          if (!ConvertStringSidToSidW("S-1-16-8192", out medSid))
-                              throw new Exception("ConvertStringSidToSidW failed: " + Marshal.GetLastWin32Error());
-                          try {
-                              var tml = new TOKEN_MANDATORY_LABEL();
-                              tml.Label.Sid = medSid;
-                              tml.Label.Attributes = SE_GROUP_INTEGRITY;
-                              int tmlSize = Marshal.SizeOf(typeof(TOKEN_MANDATORY_LABEL));
-                              tmlPtr = Marshal.AllocHGlobal(tmlSize);
-                              Marshal.StructureToPtr(tml, tmlPtr, false);
-                              uint infoLen = (uint)tmlSize + GetLengthSid(medSid);
-                              if (!SetTokenInformation(restricted, TokenIntegrityLevel, tmlPtr, infoLen))
-                                  throw new Exception("SetTokenInformation(TokenIntegrityLevel) failed: " + Marshal.GetLastWin32Error());
-                          } finally {
-                              if (tmlPtr != IntPtr.Zero) Marshal.FreeHGlobal(tmlPtr);
-                              LocalFree(medSid);
-                          }
+                          ConfigureMediumIlToken(restricted);
                           var si = new STARTUPINFO();
                           si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
                           PROCESS_INFORMATION pi;

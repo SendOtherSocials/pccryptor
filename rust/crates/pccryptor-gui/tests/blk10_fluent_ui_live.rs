@@ -69,13 +69,14 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, GetClassLongPtrW, GetClassNameW, GetClientRect, GetDlgCtrlID, GetDlgItem,
-    GetParent, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, IsWindow, SendMessageW,
-    SetWindowPos, SetWindowTextW, ShowWindow, GCLP_HICON, GCLP_HICONSM, GWL_STYLE, ICON_BIG,
-    ICON_SMALL, SB_LINEDOWN, SB_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SW_SHOWNOACTIVATE, WA_CLICKACTIVE, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_COMMAND,
-    WM_CTLCOLOREDIT, WM_DPICHANGED, WM_DRAWITEM, WM_ENDSESSION, WM_GETFONT, WM_GETICON, WM_KEYDOWN,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PASTE,
-    WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_VSCROLL, WM_WTSSESSION_CHANGE, WS_VISIBLE,
+    GetParent, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, IsWindow,
+    SendMessageW, SetWindowPos, SetWindowTextW, ShowWindow, GCLP_HICON, GCLP_HICONSM, GWL_STYLE,
+    ICON_BIG, ICON_SMALL, SB_LINEDOWN, SB_TOP, SM_CXMAXTRACK, SM_CYMAXTRACK, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WA_CLICKACTIVE, WA_INACTIVE,
+    WM_ACTIVATE, WM_CHAR, WM_COMMAND, WM_CTLCOLOREDIT, WM_DPICHANGED, WM_DRAWITEM, WM_ENDSESSION,
+    WM_GETFONT, WM_GETICON, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PASTE, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SYSKEYDOWN,
+    WM_VSCROLL, WM_WTSSESSION_CHANGE, WS_VISIBLE,
 };
 
 #[link(name = "user32")]
@@ -2625,13 +2626,53 @@ fn blk11b_blk10_ext09_and_ext19_explorer_dpichanged_applies_rect_and_alt_f4_forw
     let hwnd = exp.hwnd();
 
     // BLK10-EXT-09: Send WM_DPICHANGED (144 DPI) with explicit OS-suggested RECT and verify SetWindowPos applied it.
+    // Clamp the suggested RECT to the active desktop's Win32 tracking bounds (SM_CXMAXTRACK/SM_CYMAXTRACK)
+    // so headless 1024x768 CI runners do not OS-clamp (1320, 920) to (1044, 866) while desktops still test (1320, 920).
+    let mut initial = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: Queries initial Explorer outer window rect and OS tracking limits.
+    let (max_track_w, max_track_h) = unsafe {
+        assert_ne!(GetWindowRect(hwnd, ptr::from_mut(&mut initial)), 0);
+        (
+            GetSystemMetrics(SM_CXMAXTRACK),
+            GetSystemMetrics(SM_CYMAXTRACK),
+        )
+    };
+    let mut target_w = if max_track_w > 0 {
+        1320.min(max_track_w - 40).max(FLUENT_EXPLORER_MIN_W)
+    } else {
+        1320
+    };
+    let mut target_h = if max_track_h > 0 {
+        920.min(max_track_h - 40).max(FLUENT_EXPLORER_MIN_H)
+    } else {
+        920
+    };
+    if target_w == rect_w(initial) {
+        target_w = if target_w - 20 >= FLUENT_EXPLORER_MIN_W {
+            target_w - 20
+        } else {
+            target_w + 20
+        };
+    }
+    if target_h == rect_h(initial) {
+        target_h = if target_h - 20 >= FLUENT_EXPLORER_MIN_H {
+            target_h - 20
+        } else {
+            target_h + 20
+        };
+    }
     let target_dpi: usize = 144;
     let wparam = (target_dpi << 16) | target_dpi;
     let suggested = RECT {
         left: 80,
         top: 60,
-        right: 80 + 1320,
-        bottom: 60 + 920,
+        right: 80 + target_w,
+        bottom: 60 + target_h,
     };
     // SAFETY: Dispatches `WM_DPICHANGED` with valid stack `RECT` pointer.
     unsafe {
@@ -2652,6 +2693,11 @@ fn blk11b_blk10_ext09_and_ext19_explorer_dpichanged_applies_rect_and_alt_f4_forw
     unsafe {
         assert_ne!(GetWindowRect(hwnd, ptr::from_mut(&mut actual)), 0);
     }
+    assert_ne!(
+        (rect_w(actual), rect_h(actual)),
+        (rect_w(initial), rect_h(initial)),
+        "BLK10-EXT-09: Explorer WM_DPICHANGED test must exercise an actual resize"
+    );
     assert_eq!(
         (rect_w(actual), rect_h(actual)),
         (rect_w(suggested), rect_h(suggested)),

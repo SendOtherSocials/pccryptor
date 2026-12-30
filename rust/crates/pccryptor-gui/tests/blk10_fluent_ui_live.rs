@@ -2625,9 +2625,11 @@ fn blk11b_blk10_ext09_and_ext19_explorer_dpichanged_applies_rect_and_alt_f4_forw
     let exp = SecureExplorerWindow::create(ecfg).expect("create Explorer");
     let hwnd = exp.hwnd();
 
-    // BLK10-EXT-09: Send WM_DPICHANGED (144 DPI) with explicit OS-suggested RECT and verify SetWindowPos applied it.
-    // Clamp the suggested RECT to the active desktop's Win32 tracking bounds (SM_CXMAXTRACK/SM_CYMAXTRACK)
-    // so headless 1024x768 CI runners do not OS-clamp (1320, 920) to (1044, 866) while desktops still test (1320, 920).
+    // BLK10-EXT-09: Send WM_DPICHANGED with explicit OS-suggested RECT and verify SetWindowPos applied it.
+    // On 1024x768 headless CI runners (SM_CYMAXTRACK ~ 788), 144 DPI scales EXPLORER_MIN_H (540px at 96 DPI)
+    // to ~866px outer height (> SM_CYMAXTRACK), so Win32 clamps height to min_h regardless of suggested.bottom.
+    // Use 120 DPI (125%, min_h ~ 723px < 760px < 788px) on compact virtual monitors and 144 DPI (1320x920)
+    // on standard desktop displays so SetWindowPos always applies the exact OS-suggested RECT.
     let mut initial = RECT {
         left: 0,
         top: 0,
@@ -2642,12 +2644,16 @@ fn blk11b_blk10_ext09_and_ext19_explorer_dpichanged_applies_rect_and_alt_f4_forw
             GetSystemMetrics(SM_CYMAXTRACK),
         )
     };
+    let compact_display = max_track_h > 0 && max_track_h < 960;
+    let target_dpi: usize = if compact_display { 120 } else { 144 };
     let mut target_w = if max_track_w > 0 {
         1320.min(max_track_w - 40).max(FLUENT_EXPLORER_MIN_W)
     } else {
         1320
     };
-    let mut target_h = if max_track_h > 0 {
+    let mut target_h = if compact_display {
+        (max_track_h - 24).max(FLUENT_EXPLORER_MIN_H)
+    } else if max_track_h > 0 {
         920.min(max_track_h - 40).max(FLUENT_EXPLORER_MIN_H)
     } else {
         920
@@ -2660,13 +2666,12 @@ fn blk11b_blk10_ext09_and_ext19_explorer_dpichanged_applies_rect_and_alt_f4_forw
         };
     }
     if target_h == rect_h(initial) {
-        target_h = if target_h - 20 >= FLUENT_EXPLORER_MIN_H {
-            target_h - 20
+        target_h = if max_track_h <= 0 || target_h + 12 <= max_track_h - 8 {
+            target_h + 12
         } else {
-            target_h + 20
+            target_h - 12
         };
     }
-    let target_dpi: usize = 144;
     let wparam = (target_dpi << 16) | target_dpi;
     let suggested = RECT {
         left: 80,

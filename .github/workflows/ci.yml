@@ -21,7 +21,7 @@ jobs:
       CARGO_TERM_COLOR: always
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -34,5 +34,85 @@ jobs:
       - name: Lint workspace (cargo clippy --all-targets --locked -D warnings)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Run workspace tests (cargo test --locked)
-        run: cargo test --workspace --locked -- --test-threads=1
+      - name: Run workspace tests (cargo test --locked under non-elevated Medium-IL token)
+        run: |
+          $cs = @'
+          using System;
+          using System.Runtime.InteropServices;
+
+          public static class MediumIlRunner {
+              const uint TOKEN_ASSIGN_PRIMARY = 0x0001;
+              const uint TOKEN_DUPLICATE = 0x0002;
+              const uint TOKEN_QUERY = 0x0008;
+              const uint TOKEN_ADJUST_DEFAULT = 0x0080;
+              const uint TOKEN_ADJUST_SESSIONID = 0x0100;
+              const uint DISABLE_MAX_PRIVILEGE = 0x1;
+              const uint LUA_TOKEN = 0x4;
+              const uint INFINITE = 0xFFFFFFFF;
+
+              [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+              struct STARTUPINFO {
+                  public int cb;
+                  public string lpReserved;
+                  public string lpDesktop;
+                  public string lpTitle;
+                  public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+                  public short wShowWindow, cbReserved2;
+                  public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+              }
+
+              [StructLayout(LayoutKind.Sequential)]
+              struct PROCESS_INFORMATION {
+                  public IntPtr hProcess, hThread;
+                  public int dwProcessId, dwThreadId;
+              }
+
+              [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+              [DllImport("advapi32.dll", SetLastError = true)]
+              static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
+              [DllImport("advapi32.dll", SetLastError = true)]
+              static extern bool CreateRestrictedToken(IntPtr ExistingTokenHandle, uint Flags, uint DisableSidCount, IntPtr SidsToDisable, uint DeletePrivilegeCount, IntPtr PrivilegesToDelete, uint RestrictedSidCount, IntPtr SidsToRestrict, out IntPtr NewTokenHandle);
+              [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+              static extern bool CreateProcessAsUserW(IntPtr hToken, string lpApplicationName, string lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, uint dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory, ref STARTUPINFO lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+              [DllImport("kernel32.dll", SetLastError = true)] static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+              [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
+              [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr hObject);
+
+              public static int Run(string commandLine, string workDir) {
+                  IntPtr tok = IntPtr.Zero, restricted = IntPtr.Zero;
+                  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID, out tok))
+                      throw new Exception("OpenProcessToken failed: " + Marshal.GetLastWin32Error());
+                  try {
+                      if (!CreateRestrictedToken(tok, DISABLE_MAX_PRIVILEGE | LUA_TOKEN, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out restricted))
+                          throw new Exception("CreateRestrictedToken failed: " + Marshal.GetLastWin32Error());
+                      try {
+                          var si = new STARTUPINFO();
+                          si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+                          PROCESS_INFORMATION pi;
+                          if (!CreateProcessAsUserW(restricted, null, commandLine, IntPtr.Zero, IntPtr.Zero, true, 0, IntPtr.Zero, workDir, ref si, out pi))
+                              throw new Exception("CreateProcessAsUserW failed: " + Marshal.GetLastWin32Error());
+                          try {
+                              WaitForSingleObject(pi.hProcess, INFINITE);
+                              uint code;
+                              GetExitCodeProcess(pi.hProcess, out code);
+                              return unchecked((int)code);
+                          } finally {
+                              CloseHandle(pi.hThread);
+                              CloseHandle(pi.hProcess);
+                          }
+                      } finally {
+                          CloseHandle(restricted);
+                      }
+                  } finally {
+                      CloseHandle(tok);
+                  }
+              }
+          }
+          '@
+          Add-Type -TypeDefinition $cs
+          $cargo = (Get-Command cargo -ErrorAction Stop).Source
+          Write-Host "Running cargo test under non-elevated Medium-IL user token (mirrors real desktop Windows security boundary)..."
+          $privRc = [MediumIlRunner]::Run("cmd.exe /c whoami /priv", $PWD.Path)
+          if ($privRc -ne 0) { throw "whoami /priv check failed with exit code $privRc" }
+          $rc = [MediumIlRunner]::Run("`"$cargo`" test --workspace --locked -- --test-threads=1", $PWD.Path)
+          if ($rc -ne 0) { exit $rc }

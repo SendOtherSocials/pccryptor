@@ -74,7 +74,6 @@ jobs:
               const uint TOKEN_QUERY = 0x0008;
               const uint TOKEN_ADJUST_DEFAULT = 0x0080;
               const uint TOKEN_ADJUST_SESSIONID = 0x0100;
-              const uint DISABLE_MAX_PRIVILEGE = 0x1;
               const uint LUA_TOKEN = 0x4;
               const uint INFINITE = 0xFFFFFFFF;
               const int TokenUser = 1;
@@ -195,7 +194,11 @@ jobs:
                   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID, out tok))
                       throw new Exception("OpenProcessToken failed: " + Marshal.GetLastWin32Error());
                   try {
-                      if (!CreateRestrictedToken(tok, DISABLE_MAX_PRIVILEGE | LUA_TOKEN, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out restricted))
+                      // LUA_TOKEN alone (standard Windows UAC drop): removes all admin privileges
+                      // (SeDebugPrivilege, SeBackupPrivilege, etc.) & disables BUILTIN\Administrators
+                      // while retaining standard non-elevated user privileges (SeIncreaseWorkingSetPrivilege
+                      // needed by VirtualLock / SetProcessWorkingSetSizeEx).
+                      if (!CreateRestrictedToken(tok, LUA_TOKEN, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out restricted))
                           throw new Exception("CreateRestrictedToken failed: " + Marshal.GetLastWin32Error());
                       try {
                           ConfigureMediumIlToken(restricted);

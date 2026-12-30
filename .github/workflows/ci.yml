@@ -34,8 +34,36 @@ jobs:
       - name: Lint workspace (cargo clippy --all-targets --locked -D warnings)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: Build workspace tests (cargo test --workspace --locked --no-run)
+        run: cargo test --workspace --locked --no-run
+
       - name: Run workspace tests (cargo test --locked under non-elevated Medium-IL token)
         run: |
+          $repoRoot = Split-Path -Parent $PWD.Path
+          $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE ".rustup" }
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+          $activeRustc = (& rustup which rustc).Trim()
+          $toolchainRoot = Split-Path -Parent (Split-Path -Parent $activeRustc)
+          $medilTmp = Join-Path $env:RUNNER_TEMP "medil_tmp"
+          New-Item -ItemType Directory -Force -Path $medilTmp | Out-Null
+          $env:TEMP = $medilTmp
+          $env:TMP = $medilTmp
+
+          # GitHub windows-latest runners execute elevated (BUILTIN\Administrators); grant the runner's
+          # own non-elevated user SID explicit access to toolchain/workspace/temp before dropping admin.
+          & icacls $env:USERPROFILE /grant "${env:USERNAME}:(RX)" /Q | Out-Null
+          if (Test-Path $rustupHome) {
+            & icacls $rustupHome /grant "${env:USERNAME}:(OI)(CI)RX" /Q | Out-Null
+          }
+          if (Test-Path $toolchainRoot) {
+            & icacls $toolchainRoot /grant "${env:USERNAME}:(OI)(CI)RX" /T /C /Q | Out-Null
+          }
+          if (Test-Path $cargoHome) {
+            & icacls $cargoHome /grant "${env:USERNAME}:(OI)(CI)F" /T /C /Q | Out-Null
+          }
+          & icacls $repoRoot /grant "${env:USERNAME}:(OI)(CI)F" /T /C /Q | Out-Null
+          & icacls $medilTmp /grant "${env:USERNAME}:(OI)(CI)F" /T /C /Q | Out-Null
+
           $cs = @'
           using System;
           using System.Runtime.InteropServices;
@@ -49,6 +77,19 @@ jobs:
               const uint DISABLE_MAX_PRIVILEGE = 0x1;
               const uint LUA_TOKEN = 0x4;
               const uint INFINITE = 0xFFFFFFFF;
+              const int TokenIntegrityLevel = 25;
+              const uint SE_GROUP_INTEGRITY = 0x00000020;
+
+              [StructLayout(LayoutKind.Sequential)]
+              struct SID_AND_ATTRIBUTES {
+                  public IntPtr Sid;
+                  public uint Attributes;
+              }
+
+              [StructLayout(LayoutKind.Sequential)]
+              struct TOKEN_MANDATORY_LABEL {
+                  public SID_AND_ATTRIBUTES Label;
+              }
 
               [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
               struct STARTUPINFO {
@@ -68,10 +109,17 @@ jobs:
               }
 
               [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+              [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr hMem);
               [DllImport("advapi32.dll", SetLastError = true)]
               static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
               [DllImport("advapi32.dll", SetLastError = true)]
               static extern bool CreateRestrictedToken(IntPtr ExistingTokenHandle, uint Flags, uint DisableSidCount, IntPtr SidsToDisable, uint DeletePrivilegeCount, IntPtr PrivilegesToDelete, uint RestrictedSidCount, IntPtr SidsToRestrict, out IntPtr NewTokenHandle);
+              [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+              static extern bool ConvertStringSidToSidW(string StringSid, out IntPtr Sid);
+              [DllImport("advapi32.dll", SetLastError = true)]
+              static extern uint GetLengthSid(IntPtr pSid);
+              [DllImport("advapi32.dll", SetLastError = true)]
+              static extern bool SetTokenInformation(IntPtr TokenHandle, int TokenInformationClass, IntPtr TokenInformation, uint TokenInformationLength);
               [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
               static extern bool CreateProcessAsUserW(IntPtr hToken, string lpApplicationName, string lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, uint dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory, ref STARTUPINFO lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
               [DllImport("kernel32.dll", SetLastError = true)] static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
@@ -79,13 +127,29 @@ jobs:
               [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr hObject);
 
               public static int Run(string commandLine, string workDir) {
-                  IntPtr tok = IntPtr.Zero, restricted = IntPtr.Zero;
+                  IntPtr tok = IntPtr.Zero, restricted = IntPtr.Zero, medSid = IntPtr.Zero, tmlPtr = IntPtr.Zero;
                   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID, out tok))
                       throw new Exception("OpenProcessToken failed: " + Marshal.GetLastWin32Error());
                   try {
                       if (!CreateRestrictedToken(tok, DISABLE_MAX_PRIVILEGE | LUA_TOKEN, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out restricted))
                           throw new Exception("CreateRestrictedToken failed: " + Marshal.GetLastWin32Error());
                       try {
+                          if (!ConvertStringSidToSidW("S-1-16-8192", out medSid))
+                              throw new Exception("ConvertStringSidToSidW failed: " + Marshal.GetLastWin32Error());
+                          try {
+                              var tml = new TOKEN_MANDATORY_LABEL();
+                              tml.Label.Sid = medSid;
+                              tml.Label.Attributes = SE_GROUP_INTEGRITY;
+                              int tmlSize = Marshal.SizeOf(typeof(TOKEN_MANDATORY_LABEL));
+                              tmlPtr = Marshal.AllocHGlobal(tmlSize);
+                              Marshal.StructureToPtr(tml, tmlPtr, false);
+                              uint infoLen = (uint)tmlSize + GetLengthSid(medSid);
+                              if (!SetTokenInformation(restricted, TokenIntegrityLevel, tmlPtr, infoLen))
+                                  throw new Exception("SetTokenInformation(TokenIntegrityLevel) failed: " + Marshal.GetLastWin32Error());
+                          } finally {
+                              if (tmlPtr != IntPtr.Zero) Marshal.FreeHGlobal(tmlPtr);
+                              LocalFree(medSid);
+                          }
                           var si = new STARTUPINFO();
                           si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
                           PROCESS_INFORMATION pi;
@@ -112,7 +176,7 @@ jobs:
           Add-Type -TypeDefinition $cs
           $cargo = (Get-Command cargo -ErrorAction Stop).Source
           Write-Host "Running cargo test under non-elevated Medium-IL user token (mirrors real desktop Windows security boundary)..."
-          $privRc = [MediumIlRunner]::Run("cmd.exe /c whoami /priv", $PWD.Path)
-          if ($privRc -ne 0) { throw "whoami /priv check failed with exit code $privRc" }
+          $privRc = [MediumIlRunner]::Run("cmd.exe /c whoami /priv && whoami /groups", $PWD.Path)
+          if ($privRc -ne 0) { throw "whoami security context check failed with exit code $privRc" }
           $rc = [MediumIlRunner]::Run("`"$cargo`" test --workspace --locked -- --test-threads=1", $PWD.Path)
           if ($rc -ne 0) { exit $rc }

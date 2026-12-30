@@ -1,0 +1,86 @@
+{
+  "format": "TFS1",
+  "generator": "Untouched original Java src/ (ThreefishKDF + StreamEncryptor)",
+  "pbkdf2Iterations": 300000,
+  "cshakeN": "KDF",
+  "cshakeS": "Threefish-1024/Key/PBKDF2-SHA256;i=300000;v=1",
+  "vectors": [
+    {
+      "id": "kat_01_empty_0b",
+      "plainLen": 0,
+      "encLen": 44,
+      "password": "1",
+      "saltHex": "9f893bc196aa45e147d8f4a9b4f3a591dc19382924d828b30f679a934de49f5b",
+      "derivedKey128Hex": "e941c6b21bb8ba7c71a367105064c00a6e19a0055069278f6144a60c607368ade539f70707b261bcc327705226f0f0523b1ed1472bfacf00e99612e5d5e13b6fe3a968ead65848a503e31ea15544338ce848976c82f4be4222323da0ccde10a0a5dd95a68dbe0e951724f5aa19454b3fa4e3b731950f03d294c24ee97c1cbfc6",
+      "plainSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "encSha256": "57e103d947136f6008e9c3fecfd05bfb3b6233051e50f7d9de606b5b6aa59d62",
+      "roundTripVerified": true
+    },
+    {
+      "id": "kat_02_single_1b",
+      "plainLen": 1,
+      "encLen": 172,
+      "password": "BackupPass#2026!",
+      "saltHex": "cc2bb1a4705a0a40d8174ceaa0b9b16e7d34aa4c9d8945a3705200a6c9290cdf",
+      "derivedKey128Hex": "ad77edb7f12e4c296bf45ff41ac1a4fb853c03d0d828b37fd548fd74a2c08177327daf8cecfb933a180daa811b8e789406b3550c76acfa2d43742d5b10b5ce42d5d2932de6d2fceb730a605f481a772a440b1d0ce91f5e34f3ca6aa3f339fa4e2f5f298e2e0ec99d3669be6504ab00c8f14fa47f4632e54bf1633401e0c29b05",
+      "plainSha256": "3ebe1b59762a1c8020c1efe3747dd07f0e30617ed60b4e6a5bee16b6ea421dd0",
+      "encSha256": "1787d86ac52d84ef6cb2e7b6da7e7ebdb31d9b13d3e5777175ca13067eb32794",
+      "roundTripVerified": true
+    },
+    {
+      "id": "kat_03_boundary_127b",
+      "plainLen": 127,
+      "encLen": 172,
+      "password": "Boundary-127",
+      "saltHex": "facd28884a0acf9f6856a42a8c7ebd4b1e501d6f173a6393d03d67b9456e7a63",
+      "derivedKey128Hex": "b80a6c4a31865d7e53195b294a5d2e1bbf7075013e42d0daaa6c9fefc5fc329d471825bf07c9ca0a5c254d64183ac4062c1be41208f69730c79b2a2bee29868f84c67adbc6887720b01399675ac96d2614ae2ff33833fb2122f7a239a4408393fab07871a584a3b0eb466ff39b069a7587965442a59475507a3b89b2af1c5693",
+      "plainSha256": "9992e0f069a0e12ce4d2dd8ceb05ff64ca6d8800a08e4952f7b593a94f0e415c",
+      "encSha256": "18055c43c7f219b6c90892e3da788e0642639f25e57de03dadff148ecf96e786",
+      "roundTripVerified": true
+    },
+    {
+      "id": "kat_04_exact_128b",
+      "plainLen": 128,
+      "encLen": 172,
+      "password": "Exact-Block-128",
+      "saltHex": "276f9f6b25ba93fef994fc6a7844c927c06c8f9391eb80833027ceccc0b4e7e6",
+      "derivedKey128Hex": "6362b6d393a3d6b89a9ef6af0b58f83fe0e2aaed01ecf5f0df94aa6c29d3066ba4562ecad280cb65f54f31e09f0b16983ca44aa9edf6060dafda1abd82bbc6cace36ad21331bcb21dc331473b2545506bca5c1be353ee205f00a3af1fe7b1bde25d62f0afda34f4ae873835d668207b363d25c0cc31acc550150bebd673373b1",
+      "plainSha256": "cfaaabfd3912a0e72063599f9210ffdca026f5a035132a241ee95c6f02c551a7",
+      "encSha256": "0c33521942ba092341ee717e860affaf27ac92fdc9b8fe9e72b99b5bb104b992",
+      "roundTripVerified": true
+    },
+    {
+      "id": "kat_05_boundary_129b_cyrillic",
+      "plainLen": 129,
+      "encLen": 300,
+      "password": "ПарольДляОблака2026!",
+      "saltHex": "5411164fff6b585e89d354aa630ad504618802b60a9c9d72901235df3cf9546a",
+      "derivedKey128Hex": "db4346ac1978a7c5989bda7cda1fffe6de1d761ceffc9a3e0950a0602aaed5a256ab9399e6e8e6e67cd9869ac60152a19b3b0d8151c79215d26da66076c4182f4aa9e7afaf6ae4a6ae62bd1beffd68b7571fa9133e7962dcb4038580e5e6a382f0328d4249df7a713bcb881acb06f6885d026f4bfc2f9ab5d4e0682cb88c3130",
+      "plainSha256": "edb1f71cedea5605f156b2d12089de18a8c1ebc6f5c3b14464c441e1822e53e6",
+      "encSha256": "b2755ff1491ec9b9c41e70565f396e93b8b73eb66ac19f0791553a5f677cf49f",
+      "roundTripVerified": true
+    },
+    {
+      "id": "kat_06_multi_4096b_emoji",
+      "plainLen": 4096,
+      "encLen": 4140,
+      "password": "🔐Ключ-Cloud-2026✓",
+      "saltHex": "81b38d32d91b1cbd1a11acea4fcfe1e002a474d9844dba62f0fd9bf2b83ec2ee",
+      "derivedKey128Hex": "69a95ce36be40d63f4ad33b0ee1ce3fd72304918528da59539be3f2b613a53873253ee6d3d9f41a2f81e2289dde21b041a7967788d6f019aaa382b5cba075cdde7ae6892e4b25f63a2843b1b85516c3eb162a55e741b08fda61936b10851956478a7e25df4fda5be6724503c3b3a31e5498efeffd2b4fd342032897dd4afacca",
+      "plainSha256": "ef68cf7c6da3623f93dfabff2f5881583854b5eb2280d27c98ec06791387fbb4",
+      "encSha256": "51259903f8099b5db06eb6827d031d6d4ac977d7a85477243444e2849112a06c",
+      "roundTripVerified": true
+    },
+    {
+      "id": "kat_07_large_262149b",
+      "plainLen": 262149,
+      "encLen": 262316,
+      "password": "TFS1-Stream-Test-99",
+      "saltHex": "af550416b4cbe11cab50042b3b95ecbda3c0e7fcfefed85250e8020534832f72",
+      "derivedKey128Hex": "e27555e70b9047e26124809460ccbc3cceb5b469e8c855c9d3639f50edee6259606de84d970ac81512c9ff263b8ffb07d2eb35021c646dc1b117fcad7e74d64b09c1585f7b1a82dd0073b6b33470d070a97130a87ec22883b4862bac8a2cbdd614ba6036e86fa865182ddfdd17d34ac07ddfdff9e5061f44b03b7380ed4cb209",
+      "plainSha256": "f96d84195feaab293aaa0f56a51f20d9964e13e12f393831260d40ef016045dd",
+      "encSha256": "e6d5932f977de69f5786be0c42d851bf31c51db96e03c1d58cb5b37523e7a662",
+      "roundTripVerified": true
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>PcCryptor Application Icon — Variant B3-1 (Deep Garnet Fluent Folder + Geometric Pc)</title>
+  <defs>
+    <linearGradient id="b3_back" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#A61637"/>
+      <stop offset="100%" stop-color="#660A20"/>
+    </linearGradient>
+    <linearGradient id="b3_sheet" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FBCFE8"/>
+      <stop offset="55%" stop-color="#F472B6"/>
+      <stop offset="100%" stop-color="#DB2777"/>
+    </linearGradient>
+    <linearGradient id="b3_front" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#E03156"/>
+      <stop offset="50%" stop-color="#AE1639"/>
+      <stop offset="100%" stop-color="#730D25"/>
+    </linearGradient>
+    <linearGradient id="b3_white" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FCE7F3"/>
+    </linearGradient>
+    <clipPath id="b3_folder_clip">
+      <path d="M40 32 L98 32 C106 32 113 36 118 42 L128 54 L216 54 C229 54 240 65 240 78 L240 202 C240 216 229 226 216 226 L40 226 C27 226 16 216 16 202 L16 56 C16 43 27 32 40 32 Z"/>
+    </clipPath>
+    <filter id="b3_sh" x="-18%" y="-18%" width="136%" height="142%">
+      <feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#3B0413" flood-opacity="0.36"/>
+    </filter>
+    <filter id="b3_up_sh" x="-16%" y="-25%" width="132%" height="145%">
+      <feDropShadow dx="0" dy="-3" stdDeviation="4" flood-color="#3B0413" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <!-- Layer 1: Deep Garnet Fluent Folder Back Shell -->
+  <path d="M40 32 L98 32 C106 32 113 36 118 42 L128 54 L216 54 C229 54 240 65 240 78 L240 202 C240 216 229 226 216 226 L40 226 C27 226 16 216 16 202 L16 56 C16 43 27 32 40 32 Z"
+        fill="url(#b3_back)"/>
+
+  <!-- Layers 2 & 3 clipped cleanly inside folder silhouette (zero outer shadow haze) -->
+  <g clip-path="url(#b3_folder_clip)">
+    <!-- Peeking Rose-Pink Encrypted Document Sheet -->
+    <g filter="url(#b3_sh)">
+      <rect x="34" y="62" width="188" height="92" rx="16" fill="url(#b3_sheet)"/>
+      <rect x="52" y="73" width="84" height="8" rx="4" fill="#FFFFFF" fill-opacity="0.55"/>
+    </g>
+
+    <!-- Front Deep Garnet Fluent Flap -->
+    <g filter="url(#b3_up_sh)">
+      <rect x="16" y="90" width="224" height="136" rx="24" fill="url(#b3_front)"/>
+    </g>
+    <path d="M40 92 L216 92 C228 92 238 102 238 114 L238 202 C238 214 228 224 216 224 L40 224 C28 224 18 214 18 202 L18 114 C18 102 28 92 40 92 Z"
+          fill="none" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="3.5"/>
+  </g>
+
+  <!-- Layer 4: Custom Geometric Vector "Pc" Monogram (zero font dependency) -->
+  <g filter="url(#b3_sh)">
+    <path fill-rule="evenodd" clip-rule="evenodd"
+          d="M76 116 L99 116 C113.7 116 125 127.3 125 142 C125 156.7 113.7 168 99 168 L85 168 L85 190.5 C85 195.2 81.2 199 76.5 199 C71.8 199 68 195.2 68 190.5 L68 124 C68 119.6 71.6 116 76 116 Z M85 131.5 L98 131.5 C104.1 131.5 108.7 136 108.7 142 C108.7 148 104.1 152.5 98 152.5 L85 152.5 Z"
+          fill="url(#b3_white)"/>
+    <path d="M182.3 153.2 A22 22 0 1 0 182.3 184.8"
+          fill="none" stroke="url(#b3_white)" stroke-width="15.5" stroke-linecap="round"/>
+  </g>
+</svg>

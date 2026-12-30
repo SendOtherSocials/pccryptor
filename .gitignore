@@ -1,0 +1,13 @@
+# PcCryptor public repository ignore rules
+/target/
+**/target/
+/release/
+scripts/__pycache__/
+*.pyc
+*.pyo
+*.tmp
+.vscode/
+.idea/
+.vs/
+.DS_Store
+Thumbs.db

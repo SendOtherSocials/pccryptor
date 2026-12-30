@@ -1,0 +1,15 @@
+# PcCryptor standalone Rust GNU toolchain configuration (ADR-01, DEC-010).
+# Forces getrandom v0.4 (pulled by sevenz-rust2 aes256) to use its built-in
+# `windows_legacy` backend (advapi32!RtlGenRandom / SystemFunction036) instead
+# of `raw-dylib` (bcryptprimitives.dll), avoiding a hard dependency on external
+# `dlltool.exe` in PATH on `stable-x86_64-pc-windows-gnu`, and explicitly enables
+# PE32+ DllCharacteristics 0x8160 (DYNAMIC_BASE | HIGH_ENTROPY_VA | NX_COMPAT | TSAWARE).
+[target.x86_64-pc-windows-gnu]
+rustflags = [
+    "--cfg", "getrandom_backend=\"windows_legacy\"",
+    "-C", "link-arg=-Wl,--no-insert-timestamp",
+    "-C", "link-arg=-Wl,--dynamicbase",
+    "-C", "link-arg=-Wl,--high-entropy-va",
+    "-C", "link-arg=-Wl,--nxcompat",
+    "-C", "link-arg=-Wl,--tsaware",
+]
